@@ -1,0 +1,13 @@
+[project]
+name = "secure-mcp-fraud-lab"
+version = "0.1.0"
+description = "A security-hardened MCP server for a fraud-analyst AI agent, with automated attack tests and a secure CI pipeline (training lab, fake data only)."
+requires-python = ">=3.10"
+dependencies = [
+    "mcp>=2.3",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]

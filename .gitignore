@@ -1,0 +1,15 @@
+# Python and uv working files: never commit these
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Files the pipeline creates on every run
+requirements.txt
+sbom.json
+*.tar.gz
+
+# Secrets: never commit these
+.env
+*.pem
+*.key

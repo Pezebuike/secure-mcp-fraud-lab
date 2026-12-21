@@ -1,0 +1,64 @@
+name: secure-pipeline  # The pipeline's name, shown in GitHub
+
+on:  # When the pipeline runs:
+  pull_request:  # on every pull request (a proposed change)
+  push:  # and on every push of new code...
+    branches: [main]  # ...to the main branch
+
+# Default: every job can only read the code
+permissions:  # The access the pipeline's own token gets
+  contents: read  # Read the code only: nothing can be changed or published
+
+jobs:  # The pipeline's jobs (groups of steps)
+  checks:  # Job 1, called "checks": runs every security check
+    runs-on: ubuntu-latest  # Run it on a fresh Linux machine provided by GitHub
+    steps:  # The steps, run in order; if one fails, the job stops
+      # Pin every third-party step to a full commit SHA, not a tag (tags can be moved)
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1: Download the repository's code onto the machine
+        with:  # Settings for the step above:
+          fetch-depth: 0   # full history, so the secret scan sees old commits too
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2: Install uv, the Python project tool
+
+      - name: Install the exact locked dependencies  # Step name, shown in GitHub
+        run: uv sync --locked  # Install exactly what uv.lock lists; fail if anything differs
+
+      - name: Run the tests, including the attack tests  # Step name
+        run: uv run pytest -v  # Run all tests; a removed control makes a test fail and stops the pipeline
+
+      - name: Secret scanning  # Step name
+        uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e  # v3.0.0: Search the code and its history for passwords and keys
+        env:  # Settings passed to the step:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}  # The pipeline's own short-lived, read-only token
+
+      - name: Code scanning (SAST)  # Step name
+        run: uvx bandit -r fraud_server.py  # Check our own code for security mistakes
+
+      - name: Dependency scanning (SCA)  # Step name
+        run: |  # Run the two commands below:
+          uv export --format requirements-txt --no-hashes --no-emit-project --no-dev > requirements.txt  # List the dependencies the server uses
+          uvx pip-audit -r requirements.txt  # Check them against databases of known flaws (CVEs)
+
+      - name: Create the SBOM  # Step name
+        run: uvx --from cyclonedx-bom cyclonedx-py requirements requirements.txt -o sbom.json  # Write the ingredients list (SBOM) as sbom.json
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2: Save a file from this run so people can download it
+        with:  # Settings for the step above:
+          name: sbom  # The name the saved file appears under
+          path: sbom.json  # The file to save
+
+  release:  # Job 2, called "release": packages and signs the server
+    needs: checks  # Only runs if the "checks" job passed
+    if: github.ref == 'refs/heads/main'  # Only runs for the protected main branch, never for a pull request
+    runs-on: ubuntu-latest  # Run it on a fresh Linux machine provided by GitHub
+    permissions:  # Extra access, given to this job only:
+      contents: read  # Still read-only for the code
+      id-token: write      # short-lived OIDC identity, no stored secret
+      attestations: write  # allowed to publish signed provenance
+    steps:  # The steps, run in order
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1: Download the repository's code onto the machine
+      - name: Package the server  # Step name
+        run: tar czf fraud-tools.tar.gz fraud_server.py pyproject.toml uv.lock  # Pack the server files into one archive file
+      - name: Sign it and record its provenance  # Step name
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8  # v4.2.2: Sign the archive and record where and how it was built
+        with:  # Settings for the step above:
+          subject-path: fraud-tools.tar.gz  # The file to sign

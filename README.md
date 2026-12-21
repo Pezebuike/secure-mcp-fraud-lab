@@ -268,4 +268,3 @@ This is a lab, and these are the honest gaps:
 ---
 
 **Author:** Michael Ezebuike, security architect. Built as a personal lab to practise securing AI agents.
-# secure-mcp-fraud-lab
